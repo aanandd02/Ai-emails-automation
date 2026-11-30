@@ -4,9 +4,10 @@ import {
   readGoogleSheetData,
   updateStatusInGoogleSheet,
 } from "../services/googleSheetService.js";
+import { resolveCompanyName } from "../utils/companyResolver.js";
 
 export async function sendEmailsFromGoogleSheet(options = {}) {
-  const { onEvent, shouldStop, limit } = options;
+  const { onEvent, shouldStop, limit, track = "auto" } = options;
   const stats = {
     totalRows: 0,
     validUsers: 0,
@@ -101,7 +102,7 @@ export async function sendEmailsFromGoogleSheet(options = {}) {
         break;
       }
 
-      const { name, email, status, rowNumber, company } = toProcess[i];
+      const { name, email, status, rowNumber, company, role } = toProcess[i];
       const position = i + 1;
       const isRetry = status?.toLowerCase() === "failed";
 
@@ -117,22 +118,18 @@ export async function sendEmailsFromGoogleSheet(options = {}) {
       });
 
       try {
-        let companyName = company && company.trim() ? company.trim() : "your company";
-        if (companyName === "your company" && email.includes("@")) {
-          const domain = email.split("@")[1].toLowerCase();
-          const genericDomains = ["gmail.com", "yahoo.com", "hotmail.com", "outlook.com", "icloud.com", "aol.com"];
+        const companyName = resolveCompanyName(company, email);
 
-          if (!genericDomains.includes(domain)) {
-            // Simple extraction: synup.com -> Synup
-            let extracted = domain.split(".")[0];
-            companyName = extracted.charAt(0).toUpperCase() + extracted.slice(1);
-          }
-        }
-
-        const { subject, html } = await generateEmail(name, companyName);
+        const { subject, html, signatureSubtitle, trackLabel, resumeLink } = await generateEmail(
+          name,
+          companyName,
+          { role, track },
+        );
         ensureNotStopped();
 
         const sendResult = await sendEmailSafely(email, subject, html, {
+          signatureSubtitle,
+          resumeLink,
           onEvent: (mailEvent) => {
             // Only emit if it's not a wait message (we handle timer separately)
             if (mailEvent.level !== "wait") {
@@ -176,7 +173,7 @@ export async function sendEmailsFromGoogleSheet(options = {}) {
         emit({
           type: "progress",
           level: "success",
-          message: `Successfully dispatched to ${email} (Row ${rowNumber})`,
+          message: `Successfully dispatched [${trackLabel}] to ${email} (Row ${rowNumber})`,
           currentEmail: email,
           position,
           total: toProcess.length,

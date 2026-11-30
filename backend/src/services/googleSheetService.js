@@ -13,54 +13,66 @@ const __dirname = path.dirname(__filename);
 const credentialsPath = path.resolve(__dirname, "../config/google-credentials.json");
 
 const SCOPES = ["https://www.googleapis.com/auth/spreadsheets"];
-const GOOGLE_SHEET_ID = process.env.GOOGLE_SHEET_ID;
-const SHEET_NAME = process.env.GOOGLE_SHEET_NAME || "Sheet1";
 
-if (!GOOGLE_SHEET_ID) {
-  throw new Error("Missing required env var: GOOGLE_SHEET_ID");
-}
+let cachedClient = null;
 
-let credentials;
-// Priority 1: Environment Variable (as JSON string)
-if (process.env.GOOGLE_CREDENTIALS) {
-  try {
-    credentials = JSON.parse(process.env.GOOGLE_CREDENTIALS);
-    logger.info("✅ Using Google credentials from environment variable");
-  } catch (err) {
-    logger.error("❌ Failed to parse GOOGLE_CREDENTIALS environment variable as JSON");
+function getSheetsContext() {
+  const spreadsheetId = process.env.GOOGLE_SHEET_ID;
+  const sheetName = process.env.GOOGLE_SHEET_NAME || "Sheet1";
+
+  if (!spreadsheetId) {
+    throw new Error("Missing required env var: GOOGLE_SHEET_ID");
   }
-}
 
-// Priority 2: Local File
-if (!credentials) {
-  if (fs.existsSync(credentialsPath)) {
+  if (cachedClient) {
+    return { sheets: cachedClient, spreadsheetId, sheetName };
+  }
+
+  let credentials;
+  // Priority 1: Environment Variable (as JSON string)
+  if (process.env.GOOGLE_CREDENTIALS) {
     try {
-      credentials = JSON.parse(fs.readFileSync(credentialsPath, "utf-8"));
-      logger.info("✅ Using Google credentials from local file");
+      credentials = JSON.parse(process.env.GOOGLE_CREDENTIALS);
+      logger.info("✅ Using Google credentials from environment variable");
     } catch (err) {
-      logger.error(`❌ Failed to parse local credentials file at: ${credentialsPath}`);
+      logger.error("❌ Failed to parse GOOGLE_CREDENTIALS environment variable as JSON");
     }
   }
-}
 
-if (!credentials) {
-  throw new Error(`Google credentials not found. Please provide GOOGLE_CREDENTIALS env var or place the file at: ${credentialsPath}`);
-}
+  // Priority 2: Local File
+  if (!credentials) {
+    if (fs.existsSync(credentialsPath)) {
+      try {
+        credentials = JSON.parse(fs.readFileSync(credentialsPath, "utf-8"));
+        logger.info("✅ Using Google credentials from local file");
+      } catch (err) {
+        logger.error(`❌ Failed to parse local credentials file at: ${credentialsPath}`);
+      }
+    }
+  }
 
-const auth = new google.auth.GoogleAuth({
-  credentials,
-  scopes: SCOPES,
-});
-const sheets = google.sheets({ version: "v4", auth });
+  if (!credentials) {
+    throw new Error(`Google credentials not found. Please provide GOOGLE_CREDENTIALS env var or place the file at: ${credentialsPath}`);
+  }
+
+  const auth = new google.auth.GoogleAuth({
+    credentials,
+    scopes: SCOPES,
+  });
+  cachedClient = google.sheets({ version: "v4", auth });
+
+  return { sheets: cachedClient, spreadsheetId, sheetName };
+}
 
 export async function readGoogleSheetData() {
+  const { sheets, spreadsheetId, sheetName } = getSheetsContext();
   const response = await sheets.spreadsheets.values.get({
-    spreadsheetId: GOOGLE_SHEET_ID,
-    range: `${SHEET_NAME}!A:E`,
+    spreadsheetId,
+    range: `${sheetName}!A:E`,
   });
 
   const rows = response.data.values || [];
-  const [headers, ...data] = rows;
+  const [_headers, ...data] = rows;
 
   return data.map((row) => ({
     name: row[0] ? String(row[0]).trim() : "",
@@ -72,10 +84,11 @@ export async function readGoogleSheetData() {
 }
 
 export async function updateStatusInGoogleSheet(rowIndex, status, retries = 3, backoff = 2000) {
-  const range = `${SHEET_NAME}!C${rowIndex}`;
+  const { sheets, spreadsheetId, sheetName } = getSheetsContext();
+  const range = `${sheetName}!C${rowIndex}`;
   try {
     await sheets.spreadsheets.values.update({
-      spreadsheetId: GOOGLE_SHEET_ID,
+      spreadsheetId,
       range,
       valueInputOption: "RAW",
       requestBody: {

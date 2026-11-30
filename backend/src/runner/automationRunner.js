@@ -7,6 +7,9 @@ class AutomationRunner extends EventEmitter {
     super();
     this.isRunning = false;
     this.stopRequested = false;
+    this.phase = "idle";
+    this.trackMode = "auto";
+    this.startedAt = null;
     this.finishedAt = null;
     this.currentEmail = null;
     this.lastError = null;
@@ -20,18 +23,23 @@ class AutomationRunner extends EventEmitter {
     };
     this.logs = [];
     this.waitSeconds = null;
+    this.waitTargetTimestamp = null;
   }
 
   getState() {
     return {
       isRunning: this.isRunning,
       stopRequested: this.stopRequested,
+      phase: this.phase,
+      trackMode: this.trackMode,
+      startedAt: this.startedAt,
       finishedAt: this.finishedAt,
       currentEmail: this.currentEmail,
       lastError: this.lastError,
       stats: this.stats,
       recentLogs: this.logs,
       waitSeconds: this.waitSeconds,
+      waitTargetTimestamp: this.waitTargetTimestamp,
     };
   }
 
@@ -67,11 +75,16 @@ class AutomationRunner extends EventEmitter {
 
     if (event.remainingSeconds !== undefined) {
       this.waitSeconds = event.remainingSeconds;
+      this.waitTargetTimestamp = event.targetTimestamp ?? null;
     } else if (event.stage && event.stage !== "waiting") {
       this.waitSeconds = null;
+      this.waitTargetTimestamp = null;
     }
 
     if (event.type === "status") {
+      if (event.phase) {
+        this.phase = event.phase;
+      }
       if (event.phase === "error") {
         this.lastError = event.message;
       }
@@ -81,6 +94,8 @@ class AutomationRunner extends EventEmitter {
         event.phase === "error"
       ) {
         this.finishedAt = new Date().toISOString();
+        this.waitSeconds = null;
+        this.waitTargetTimestamp = null;
       }
     }
   }
@@ -92,6 +107,9 @@ class AutomationRunner extends EventEmitter {
 
     this.isRunning = true;
     this.stopRequested = false;
+    this.phase = "running";
+    this.trackMode = options.track || "auto";
+    this.startedAt = new Date().toISOString();
     this.finishedAt = null;
     this.currentEmail = null;
     this.lastError = null;
@@ -105,11 +123,13 @@ class AutomationRunner extends EventEmitter {
     };
     this.logs = [];
     this.waitSeconds = null;
+    this.waitTargetTimestamp = null;
 
     this.emitUpdate("status", {
       phase: "running",
+      trackMode: this.trackMode,
       level: "info",
-      message: "Automation started",
+      message: `Automation started (Track: ${this.trackMode === "auto" ? "Auto — Data Engineer Priority" : this.trackMode})`,
       stats: this.stats,
     });
 
@@ -120,6 +140,7 @@ class AutomationRunner extends EventEmitter {
         sendEmailsFromGoogleSheet({
           shouldStop,
           limit: options.limit,
+          track: this.trackMode,
           onEvent: (event) => {
             this.syncStateFromEvent(event);
             this.emitUpdate(event.type ?? "progress", event);
@@ -128,16 +149,20 @@ class AutomationRunner extends EventEmitter {
       )
       .then((result) => {
         if (!result?.stopped) {
+          this.phase = "completed";
           this.emitUpdate("status", {
             phase: "completed",
             level: "success",
             message: "Automation completed",
             stats: this.stats,
           });
+        } else {
+          this.phase = "stopped";
         }
       })
       .catch((error) => {
         this.lastError = error.message;
+        this.phase = "error";
         this.emitUpdate("status", {
           phase: "error",
           level: "error",
@@ -148,9 +173,12 @@ class AutomationRunner extends EventEmitter {
       .finally(() => {
         this.isRunning = false;
         this.stopRequested = false;
+        this.waitSeconds = null;
+        this.waitTargetTimestamp = null;
         this.finishedAt = new Date().toISOString();
         this.emitUpdate("heartbeat", {
           message: "Runner state updated",
+          phase: this.phase,
           stats: this.stats,
         });
       });
@@ -164,6 +192,7 @@ class AutomationRunner extends EventEmitter {
     }
 
     this.stopRequested = true;
+    this.phase = "stopping";
     this.emitUpdate("status", {
       phase: "stopping",
       level: "warn",

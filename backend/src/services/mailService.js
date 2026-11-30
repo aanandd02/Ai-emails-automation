@@ -1,7 +1,7 @@
 import profile from "../config/profile.js";
 
 export async function sendEmailSafely(to, subject, htmlContent, options = {}) {
-  const { onEvent } = options;
+  const { onEvent, signatureSubtitle, resumeLink } = options;
 
   const strippedBody = htmlContent
     .replace(/<style[^>]*>[\s\S]*?<\/style>/gi, "")
@@ -9,12 +9,16 @@ export async function sendEmailSafely(to, subject, htmlContent, options = {}) {
     .replace(/\s{2,}/g, " ")
     .trim();
 
+  const footerRole =
+    signatureSubtitle || profile.tracks?.["data-engineer"]?.signatureSubtitle || profile.headline;
+  const activeResumeLink = resumeLink || profile.links.resume;
+
   const plainText = `${strippedBody}
 
 ---
-${profile.name} | Backend & AI Engineer | IIIT Nagpur ('26) | LeetCode Knight (2006)
+${profile.name} | ${footerRole} | LeetCode Knight (2006)
 Phone: ${profile.phone} | Email: ${profile.email}
-Resume: ${profile.links.resume}
+Resume: ${activeResumeLink}
 Portfolio: ${profile.links.portfolio}
 LinkedIn: ${profile.links.linkedin}
 GitHub: ${profile.links.github}

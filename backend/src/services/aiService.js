@@ -1,52 +1,72 @@
 import logger from "../utils/logger.js";
 import profile from "../config/profile.js";
+import { resolveTargetTrack } from "../utils/trackResolver.js";
 
 const MODEL = "gemini-2.5-flash";
 
-const DEFAULT_SUBJECTS = [
-  "Full-time SDE-1 / AI Engineer role — Anand Shukla (IIIT Nagpur '26)",
-  "Exploring full-time SDE-1 / AI Engineer roles — LeetCode Knight (2006), Ex-Synup",
-  "SDE-1 / AI Engineer opening at {company}? — Quick intro from Anand",
-  "Backend + AI Engineer (Ex-Synup, BrandX | LeetCode Knight 2006) — Anand Shukla",
-  "Full-time opportunity — Backend & AI Engineer | Node.js · AWS · LangGraph · Qdrant",
-  "Actively seeking SDE-1 / AI Engineer role — IIIT Nagpur, LeetCode Top 2.4%",
-  "Open to SDE-1 / AI Engineer roles at {company} — Anand Shukla",
-];
+const SUBJECT_POOLS = {
+  "data-engineer": [
+    "Data Engineer (Python · SQL · AWS · YugabyteDB) - Anand Shukla (KFintech)",
+    "Data Engineer opportunities at {company}? - Anand Shukla (IIIT Nagpur '26)",
+    "Data Engineer | Pipeline Validation, Python & AWS - Anand Shukla",
+    "Exploring Data Engineer roles at {company} - Ex-Synup, KFintech",
+    "Data Engineer (Python · SQL · AWS · S3/SQS/Lambda) - Quick intro from Anand",
+  ],
+  "sde-ai": [
+    "AI Software Engineer / SDE-1 (Backend & Cloud) - Anand Shukla (IIIT Nagpur '26)",
+    "Exploring SDE-1 / AI Software Engineer roles at {company} - Anand Shukla",
+    "Backend & AI Engineer (Node.js · Python · AWS · Gemini) - Anand Shukla",
+    "SDE-1 / AI Software Engineer opening at {company}? - LeetCode Knight (2006)",
+    "Full-time SDE / AI Engineer - KFintech, Ex-Synup & BrandX - Anand Shukla",
+  ],
+};
 
-export async function generateUniqueSubject(companyName = "your company") {
-  const chosen = DEFAULT_SUBJECTS[Math.floor(Math.random() * DEFAULT_SUBJECTS.length)];
+function getDefaultSubject(trackKey, companyName = "your company") {
+  const pool = SUBJECT_POOLS[trackKey] ?? SUBJECT_POOLS["data-engineer"];
+  const chosen = pool[Math.floor(Math.random() * pool.length)];
   return chosen.replace("{company}", companyName);
 }
 
-function buildResumeContext() {
-  return profile.rawResume;
+export async function generateUniqueSubject(companyName = "your company", trackKey = "data-engineer") {
+  return getDefaultSubject(trackKey, companyName);
 }
 
-function buildPrompt(recipientName = "", companyName = "your company") {
-  return `You are writing a high-converting, personalized cold email for Anand Shukla applying for full-time Software Development Engineer (SDE-1) or AI Engineer roles.
+function buildPrompt(recipientName = "", companyName = "your company", trackConfig, targetRole = "") {
+  const isDataTrack = trackConfig.id === "data-engineer";
+  const roleHeadline = isDataTrack
+    ? "Data Engineer roles (Primary Track)"
+    : "AI Software Engineer / SDE-1 (Backend & Cloud) roles";
+
+  const focusGuidance = isDataTrack
+    ? `- Emphasize Anand's current Data Engineer role at KFintech (Sep 2026 - Present): Python scripts & SQL queries validating end-to-end data pipelines across AWS-hosted datasets and YugabyteDB, source-to-target checks, record-level verification, and mismatch investigation.
+   - Highlight prior backend & data-pipeline internships at Synup (AWS Lambda, MySQL, Elasticsearch event-driven fan-out pipeline, transaction-safe MySQL concurrency fixes) and BrandX (Node.js, MongoDB atomic workflows, compound indexing).
+   - Showcase data & AI pipeline projects: Multimodal Document Intelligence (AWS S3/SQS/Lambda, OCR, Vision LLM) and Enterprise RAG & Agent Platform (PostgreSQL, Qdrant, Redis, Celery).`
+    : `- Emphasize Anand's experience building backend services, REST APIs, serverless AWS workflows, and AI-powered applications across KFintech (Data Engineer), Synup (SDE Intern: AWS Lambda, MySQL, Elasticsearch microservices, transaction-safe updates), and BrandX (SDE Intern: Node.js, MongoDB atomic booking module, compound indexing).
+   - Showcase relevant engineering projects: SikhoFlow (multi-tenant SaaS with Node.js, React, Google Gemini, WebSockets, AWS Lambda/API Gateway/DynamoDB), SVR Logistics (Node.js, Express.js, JWT, REST APIs), and CodeSavant-AI (Groq LLM, Auth0).`;
+
+  return `You are writing a high-converting, personalized cold email for Anand Shukla applying for ${roleHeadline}.
 
 Target Company: ${companyName}
-Recipient: ${recipientName || "Hiring Team"}
+${targetRole ? `Target Role in Sheet: ${targetRole}\n` : ""}Recipient: ${recipientName || "Hiring Team"}
 
-Candidate Resume:
-${buildResumeContext()}
+Candidate Resume (${trackConfig.label}):
+${trackConfig.rawResume}
 
 Instructions:
-1. Write a tailored, persuasive 3-to-4 paragraph cold email specifically pitched for ${companyName}.
-2. Read Anand's full resume above and select the most relevant points:
-   - If ${companyName} works on AI/ML/Data, highlight the Enterprise RAG & Agent Platform (LangGraph, Qdrant, RAGAS), AI Code Intelligence Agent (Tree-sitter), and Multimodal Document pipeline.
-   - If ${companyName} is in FinTech, E-Commerce, or High-Scale Systems, highlight Synup (AWS Lambda, MySQL, Elasticsearch, ~40% failure reduction) and BrandX (Node.js, MongoDB, ~35% peak latency drop).
-   - In all cases, showcase both backend engineering depth (6+ deployed systems) and algorithmic problem-solving (LeetCode Knight, rating 2006, Top 2.44%).
+1. Write a tailored, persuasive 3-to-4 paragraph cold email pitched specifically for ${companyName}.
+2. Use ONLY facts present in the Candidate Resume above (do not invent metrics or numbers not in the resume):
+   ${focusGuidance}
+   - Mention LeetCode Knight (rating 2006, top 2.44% globally, 400+ problems solved) briefly to reinforce strong CS fundamentals.
 3. Structure:
-   - Paragraph 1: Personalized hook about ${companyName} and why Anand is excited about their engineering/product.
-   - Paragraph 2: High-impact backend experience at Synup and/or BrandX with quantitative metrics.
-   - Paragraph 3: Advanced AI / Systems projects (Enterprise RAG with LangGraph, Code Intelligence with Tree-sitter, etc.) + LeetCode Knight (rating 2006, top 2.44%).
-   - Paragraph 4: Clear call-to-action asking if they're open to a brief 10-minute call to explore full-time SDE-1 or AI Engineer opportunities.
+   - Paragraph 1: Personalized hook about ${companyName} and why Anand is excited about their ${isDataTrack ? "data platform / engineering" : "backend / AI engineering"} work.
+   - Paragraph 2: Current role at KFintech + internship work at Synup and BrandX.
+   - Paragraph 3: Relevant projects from the resume above + LeetCode Knight (2006, top 2.44%).
+   - Paragraph 4: Clear call-to-action asking if they are open to a brief 10-minute chat regarding ${isDataTrack ? "Data Engineer" : "SDE-1 or AI Software Engineer"} opportunities.
 4. Strict Rules:
    - Do NOT include any greeting (e.g. "Dear...", "Hi...") - greeting is rendered automatically.
    - Do NOT include any sign-off or name (e.g. "Best regards...", "Sincerely...", "Anand Shukla") - signature card is added automatically.
    - Keep total word count between 120 and 175 words. Punchy, authentic engineer voice, zero corporate fluff.
-   - Use <b> tags around key companies, technologies, and metrics (e.g. <b>Synup</b>, <b>LangGraph</b>, <b>~40%</b>).
+   - Use <b> tags around key companies, technologies, and credentials (e.g. <b>KFintech</b>, <b>YugabyteDB</b>, <b>AWS</b>).
    - Do NOT use em dashes (—). Use hyphens (-) if needed.
 
 Return ONLY a valid JSON object matching this schema:
@@ -70,7 +90,7 @@ async function generateWithGroq(prompt) {
   const response = await fetch(url, {
     method: "POST",
     headers: {
-      "Authorization": `Bearer ${apiKey}`,
+      Authorization: `Bearer ${apiKey}`,
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
@@ -94,8 +114,8 @@ async function generateWithGroq(prompt) {
   throw new Error("Unexpected Groq API response format.");
 }
 
-function cleanAndParseResponse(rawText, companyName) {
-  let cleaned = rawText
+function cleanAndParseResponse(rawText, companyName, trackKey) {
+  const cleaned = rawText
     .replace(/^```(?:json)?/i, "")
     .replace(/```$/i, "")
     .trim();
@@ -104,7 +124,6 @@ function cleanAndParseResponse(rawText, companyName) {
   try {
     parsed = JSON.parse(cleaned);
   } catch (err) {
-    // If wrapping brackets were omitted or minor format issue, attempt extraction
     const jsonMatch = cleaned.match(/\{[\s\S]*\}/);
     if (jsonMatch) {
       parsed = JSON.parse(jsonMatch[0]);
@@ -115,22 +134,18 @@ function cleanAndParseResponse(rawText, companyName) {
 
   let subject = parsed.subject?.replace(/—/g, "-").replace(/`/g, "").trim();
   if (!subject || subject.length < 8) {
-    subject = DEFAULT_SUBJECTS[Math.floor(Math.random() * DEFAULT_SUBJECTS.length)].replace(
-      "{company}",
-      companyName
-    );
+    subject = getDefaultSubject(trackKey, companyName);
   }
 
   let paragraphs = Array.isArray(parsed.paragraphs) ? parsed.paragraphs : [];
 
-  // Filter out any paragraph that is just a greeting or sign-off
   paragraphs = paragraphs
     .map((p) =>
       p
         .replace(/—/g, "-")
         .replace(/`/g, "")
         .replace(/\n+/g, " ")
-        .trim()
+        .trim(),
     )
     .filter((p) => {
       if (!p || p.length < 15) return false;
@@ -162,20 +177,33 @@ function cleanAndParseResponse(rawText, companyName) {
   return { subject, paragraphs };
 }
 
-function getDefaultParagraphs(companyName) {
+function getDefaultParagraphs(companyName, trackKey) {
+  if (trackKey === "sde-ai") {
+    return [
+      `I have been following the engineering work at ${companyName} and wanted to reach out regarding full-time <b>AI Software Engineer</b> or <b>SDE-1</b> opportunities.`,
+      `I'm Anand (IIIT Nagpur '26), currently a Data Engineer at <b>KFintech</b> validating AWS and YugabyteDB pipelines with Python and SQL, following SDE internships at <b>Synup</b> (serverless AWS Lambda, MySQL, Elasticsearch fan-out pipeline & transaction-safe concurrency fixes) and <b>BrandX</b> (Node.js, MongoDB atomic booking workflows & compound indexing).`,
+      `I have also built full-stack and AI products including <b>SikhoFlow</b> (multi-tenant SaaS with Google Gemini, WebSockets, AWS Lambda/DynamoDB), <b>SVR Logistics</b> (Node.js/Express REST APIs with JWT auth), and <b>CodeSavant-AI</b> (Groq LLM code review platform), alongside a <b>LeetCode Knight</b> rating of 2006 (Top 2.44%, 400+ solved).`,
+      `Would you be open to a brief 10-minute chat to see if my backend, cloud, and AI engineering background fits your team at ${companyName}?`,
+    ];
+  }
+
   return [
-    `I came across your profile while exploring opportunities at ${companyName}, where the engineering problems you are solving are genuinely exciting.`,
-    `I'm Anand, graduating from IIIT Nagpur (B.Tech '26) with backend SDE internships at <b>Synup</b> and <b>BrandX</b>. At Synup, I built serverless microservices with AWS Lambda, MySQL, and Elasticsearch, cutting pipeline failures by ~40% and resolving distributed race conditions. At BrandX, I engineered concurrent-safe booking services with Node.js and MongoDB, reducing peak API latency by ~35%. Across my work, I've built and deployed 6+ production backend systems.`,
-    `On the AI side, I build production-grade systems including an <b>Enterprise RAG & Agent Platform</b> (Python, FastAPI, LangGraph, Qdrant, RAGAS), an <b>AI Code Intelligence Agent</b> (Tree-sitter AST parsing), and a <b>Multimodal Document Intelligence pipeline</b> (Vision LLMs, AWS S3/SQS/Lambda). Additionally, I'm a <b>LeetCode Knight</b> (Contest Rating 2006, Global Top 2.44%, 400+ problems solved).`,
-    `I'm actively looking for full-time <b>SDE-1</b> or <b>AI Engineer</b> roles and would love to see if there's a strong fit with your team at ${companyName}. Would you be open to a brief 10-minute chat?`,
+    `I have been exploring data engineering teams building reliable cloud-scale systems and wanted to reach out regarding <b>Data Engineer</b> opportunities at ${companyName}.`,
+    `I'm Anand (IIIT Nagpur '26), currently working as a <b>Data Engineer at KFintech</b>, where I write <b>Python</b> scripts and <b>SQL</b> queries to validate end-to-end data pipelines across <b>AWS-hosted datasets</b> and <b>YugabyteDB</b>, performing source-to-target checks, record-level verification, and mismatch investigation.`,
+    `Previously, I interned at <b>Synup</b> (event-driven AWS Lambda, MySQL, Elasticsearch fan-out pipeline and transaction-safe updates) and <b>BrandX</b> (Node.js, MongoDB atomic workflows and query optimization). I also built asynchronous processing projects like <b>Multimodal Document Intelligence</b> (AWS S3/SQS/Lambda, OCR, Vision LLM) and an <b>Enterprise RAG Platform</b> (PostgreSQL, Redis, Celery, Qdrant), and hold a <b>LeetCode Knight</b> rating of 2006 (Top 2.44%).`,
+    `Would you be open to a quick 10-minute conversation about how I could contribute to data engineering and pipeline reliability at ${companyName}?`,
   ];
 }
 
-export async function generateEmail(recipientName = "", companyName = "your company") {
+export async function generateEmail(recipientName = "", companyName = "your company", options = {}) {
+  const trackKey = resolveTargetTrack(options.track, options.role);
+  const trackConfig = profile.tracks[trackKey] ?? profile.tracks["data-engineer"];
   const greeting = recipientName ? `Hi ${recipientName},` : "Hi,";
-  const prompt = buildPrompt(recipientName, companyName);
+  const prompt = buildPrompt(recipientName, companyName, trackConfig, options.role);
 
-  logger.info(`🤖 Generating dynamic email for ${recipientName || "Recipient"} at ${companyName}...`);
+  logger.info(
+    `🤖 Generating [${trackConfig.label}] email for ${recipientName || "Recipient"} at ${companyName}...`,
+  );
 
   let retries = 3;
   let backoff = 10000;
@@ -230,10 +258,10 @@ export async function generateEmail(recipientName = "", companyName = "your comp
 
       if (data && data.candidates && data.candidates.length > 0) {
         const rawText = data.candidates[0].content.parts[0].text;
-        const result = cleanAndParseResponse(rawText, companyName);
+        const result = cleanAndParseResponse(rawText, companyName, trackKey);
         generatedSubject = result.subject;
         generatedParagraphs = result.paragraphs;
-        logger.info("✅ Gemini successfully generated tailored email from resume");
+        logger.info(`✅ Gemini generated tailored [${trackConfig.label}] email`);
         break;
       } else {
         throw new Error("Unexpected Gemini API response format.");
@@ -246,14 +274,14 @@ export async function generateEmail(recipientName = "", companyName = "your comp
         logger.warn("Gemini rate limit hit. Falling back to Groq...");
         try {
           const groqRaw = await generateWithGroq(prompt);
-          const result = cleanAndParseResponse(groqRaw, companyName);
+          const result = cleanAndParseResponse(groqRaw, companyName, trackKey);
           generatedSubject = result.subject;
           generatedParagraphs = result.paragraphs;
-          logger.info("✅ Groq successfully generated tailored email as fallback");
+          logger.info(`✅ Groq generated tailored [${trackConfig.label}] email as fallback`);
           break;
         } catch (groqError) {
           logger.error(`Groq fallback failed: ${groqError.message}`);
-          let waitSeconds = backoff / 1000;
+          const waitSeconds = backoff / 1000;
           const rlError = new Error("Both Gemini and Groq (fallback) failed due to rate limit/errors");
           rlError.isRateLimit = true;
           rlError.waitSeconds = waitSeconds;
@@ -266,18 +294,17 @@ export async function generateEmail(recipientName = "", companyName = "your comp
           logger.warn(`Gemini retries exhausted (${error.message}). Attempting Groq fallback...`);
           try {
             const groqRaw = await generateWithGroq(prompt);
-            const result = cleanAndParseResponse(groqRaw, companyName);
+            const result = cleanAndParseResponse(groqRaw, companyName, trackKey);
             generatedSubject = result.subject;
             generatedParagraphs = result.paragraphs;
-            logger.info("✅ Groq fallback succeeded after Gemini failure");
+            logger.info(`✅ Groq fallback succeeded [${trackConfig.label}] after Gemini failure`);
             break;
           } catch (groqError) {
-            logger.error(`Groq fallback also failed: ${groqError.message}. Using default high-impact resume template.`);
-            generatedSubject = DEFAULT_SUBJECTS[Math.floor(Math.random() * DEFAULT_SUBJECTS.length)].replace(
-              "{company}",
-              companyName
+            logger.error(
+              `Groq fallback also failed: ${groqError.message}. Using default [${trackConfig.label}] template.`,
             );
-            generatedParagraphs = getDefaultParagraphs(companyName);
+            generatedSubject = getDefaultSubject(trackKey, companyName);
+            generatedParagraphs = getDefaultParagraphs(companyName, trackKey);
             break;
           }
         }
@@ -288,25 +315,31 @@ export async function generateEmail(recipientName = "", companyName = "your comp
   }
 
   if (generatedParagraphs.length === 0) {
-    generatedParagraphs = getDefaultParagraphs(companyName);
+    generatedParagraphs = getDefaultParagraphs(companyName, trackKey);
   }
   if (!generatedSubject) {
-    generatedSubject = DEFAULT_SUBJECTS[Math.floor(Math.random() * DEFAULT_SUBJECTS.length)].replace(
-      "{company}",
-      companyName
-    );
+    generatedSubject = getDefaultSubject(trackKey, companyName);
   }
 
   return {
     subject: generatedSubject,
-    html: buildBeautifulTemplate(greeting, generatedParagraphs),
+    html: buildBeautifulTemplate(greeting, generatedParagraphs, trackConfig),
+    track: trackKey,
+    trackLabel: trackConfig.label,
+    signatureSubtitle: trackConfig.signatureSubtitle,
+    resumeLink: trackConfig.resumeLink || profile.links.resume,
   };
 }
 
-function buildBeautifulTemplate(greeting, paragraphs) {
+function buildBeautifulTemplate(greeting, paragraphs, trackConfig) {
   const bodyHtml = paragraphs
     .map((para) => `<p style="margin:0 0 16px 0;line-height:1.75;color:#374151;">${para}</p>`)
     .join("");
+
+  const subtitleHtml = (trackConfig?.signatureSubtitle || profile.tracks["data-engineer"].signatureSubtitle)
+    .replace(/&/g, "&amp;")
+    .replace(/·/g, "&nbsp;·&nbsp;");
+  const resumeHref = trackConfig?.resumeLink || profile.links.resume;
 
   return `
 <!DOCTYPE html>
@@ -346,14 +379,14 @@ function buildBeautifulTemplate(greeting, paragraphs) {
           ${profile.name}
         </div>
         <div style="font-size:12.5px;color:#4b5563;margin-top:3px;line-height:1.4;">
-          Backend &amp; AI Engineer &nbsp;·&nbsp; IIIT Nagpur ('26) &nbsp;·&nbsp; LeetCode Knight (2006)
+          ${subtitleHtml}
         </div>
         <div style="font-size:12px;color:#6b7280;margin-top:3px;">
           <a href="tel:${profile.phone}" style="color:#4b5563;text-decoration:none;">${profile.phone}</a> &nbsp;|&nbsp;
           <a href="mailto:${profile.email}" style="color:#4b5563;text-decoration:none;">${profile.email}</a>
         </div>
         <div style="margin-top:12px;line-height:2.2;">
-          <a href="${profile.links.resume}" target="_blank" style="display:inline-block;padding:5px 12px;background:#1d4ed8;color:#ffffff;text-decoration:none;border-radius:5px;font-size:11.5px;font-weight:600;margin-right:6px;">📄 Resume</a>
+          <a href="${resumeHref}" target="_blank" style="display:inline-block;padding:5px 12px;background:#1d4ed8;color:#ffffff;text-decoration:none;border-radius:5px;font-size:11.5px;font-weight:600;margin-right:6px;">📄 Resume</a>
           <a href="${profile.links.portfolio}" target="_blank" style="display:inline-block;padding:5px 12px;background:#0f172a;color:#ffffff;text-decoration:none;border-radius:5px;font-size:11.5px;font-weight:600;margin-right:6px;">🌐 Portfolio</a>
           <a href="${profile.links.linkedin}" target="_blank" style="display:inline-block;padding:5px 12px;background:#0a66c2;color:#ffffff;text-decoration:none;border-radius:5px;font-size:11.5px;font-weight:600;margin-right:6px;">💼 LinkedIn</a>
           <a href="${profile.links.github}" target="_blank" style="display:inline-block;padding:5px 12px;background:#24292f;color:#ffffff;text-decoration:none;border-radius:5px;font-size:11.5px;font-weight:600;margin-right:6px;">🐙 GitHub</a>
