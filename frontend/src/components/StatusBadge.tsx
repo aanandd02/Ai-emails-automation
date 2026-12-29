@@ -80,6 +80,22 @@ export function ContactStatusBadge({ status }: { status: string }) {
       </span>
     );
   }
+  if (normalized === "invalid") {
+    return (
+      <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700 dark:border-slate-500/30 dark:bg-slate-500/15 dark:text-slate-300">
+        <span className="h-1.5 w-1.5 rounded-full bg-slate-500 dark:bg-slate-400" />
+        Invalid
+      </span>
+    );
+  }
+  if (normalized === "bounced") {
+    return (
+      <span className="inline-flex items-center gap-1.5 rounded-full border border-orange-200 bg-orange-50 px-2.5 py-0.5 text-xs font-medium text-orange-700 dark:border-orange-500/30 dark:bg-orange-500/15 dark:text-orange-300">
+        <span className="h-1.5 w-1.5 rounded-full bg-orange-500 dark:bg-orange-400" />
+        Bounced
+      </span>
+    );
+  }
   return (
     <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-700 dark:border-amber-500/25 dark:bg-amber-500/10 dark:text-amber-300">
       <span className="h-1.5 w-1.5 rounded-full bg-amber-500 dark:bg-amber-400" />

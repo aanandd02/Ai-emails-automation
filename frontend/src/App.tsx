@@ -27,6 +27,8 @@ const EMPTY_SUMMARY: ContactsSummary = {
   validContacts: 0,
   sent: 0,
   failed: 0,
+  invalid: 0,
+  bounced: 0,
   pending: 0,
 };
 
@@ -103,13 +105,21 @@ export default function App() {
   const handleStatusUpdated = (rowNumber: number, nextStatus: string) => {
     setContacts((prev) => {
       const updated = prev.map((c) =>
-        c.rowNumber === rowNumber ? { ...c, status: nextStatus } : c,
+        c.rowNumber === rowNumber
+          ? {
+              ...c,
+              status: nextStatus,
+              ...(nextStatus === "" || nextStatus === "Sent" ? { note: "" } : {}),
+            }
+          : c,
       );
       setSummary({
         totalRows: summary.totalRows,
         validContacts: updated.length,
         sent: updated.filter((c) => c.status.toLowerCase() === "sent").length,
         failed: updated.filter((c) => c.status.toLowerCase() === "failed").length,
+        invalid: updated.filter((c) => c.status.toLowerCase() === "invalid").length,
+        bounced: updated.filter((c) => c.status.toLowerCase() === "bounced").length,
         pending: updated.filter((c) => !c.status || c.status.trim() === "").length,
       });
       return updated;

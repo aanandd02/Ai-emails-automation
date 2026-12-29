@@ -285,7 +285,7 @@ export function MissionControlView({
       </section>
 
       {/* KPI Metrics Grid */}
-      <section className="grid grid-cols-2 gap-4 lg:grid-cols-5">
+      <section className="grid grid-cols-2 gap-4 lg:grid-cols-6">
         <MetricCard
           label="Valid Contacts"
           value={stats.validUsers}
@@ -306,6 +306,13 @@ export function MissionControlView({
           sub="Auto-retried next run"
           icon={<XCircle className="h-4 w-4 text-rose-600 dark:text-rose-400" />}
           accent="border-rose-200 dark:border-rose-500/20"
+        />
+        <MetricCard
+          label="Invalid / Bounced"
+          value={(stats.invalid ?? 0) + (stats.bounced ?? 0)}
+          sub={`${stats.invalid ?? 0} invalid · ${stats.bounced ?? 0} bounced`}
+          icon={<AlertTriangle className="h-4 w-4 text-orange-600 dark:text-orange-400" />}
+          accent="border-orange-200 dark:border-orange-500/20"
         />
         <MetricCard
           label="Already Sent"

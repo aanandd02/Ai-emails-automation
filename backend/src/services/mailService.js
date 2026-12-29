@@ -124,7 +124,10 @@ LeetCode: ${profile.links.leetcode}`;
   } catch (error) {
     // Re-throw rate limit AND daily quota errors as-is so caller can handle them specially
     if (error.isDailyQuota || error.isRateLimit) throw error;
-    throw new Error(`Failed to send email to ${to}: ${error.message}`);
+    const wrapped = new Error(`Failed to send email to ${to}: ${error.message}`);
+    if (error.responseCode !== undefined) wrapped.responseCode = error.responseCode;
+    if (error.response !== undefined) wrapped.response = error.response;
+    throw wrapped;
   }
 
   const wait = Math.floor(Math.random() * 25000) + 20000;

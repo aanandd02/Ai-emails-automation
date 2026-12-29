@@ -18,6 +18,8 @@ class AutomationRunner extends EventEmitter {
       validUsers: 0,
       sent: 0,
       failed: 0,
+      invalid: 0,
+      bounced: 0,
       skipped: 0,
       processed: 0,
     };
@@ -118,6 +120,8 @@ class AutomationRunner extends EventEmitter {
       validUsers: 0,
       sent: 0,
       failed: 0,
+      invalid: 0,
+      bounced: 0,
       skipped: 0,
       processed: 0,
     };

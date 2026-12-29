@@ -17,6 +17,8 @@ export interface AutomationStats {
   validUsers: number;
   sent: number;
   failed: number;
+  invalid?: number;
+  bounced?: number;
   skipped: number;
   processed: number;
 }
@@ -60,6 +62,7 @@ export interface SheetContact {
   status: string;
   company: string;
   role: string;
+  note?: string;
   inferredCompany: string;
   resolvedTrack: TargetTrackKey;
 }
@@ -69,7 +72,28 @@ export interface ContactsSummary {
   validContacts: number;
   sent: number;
   failed: number;
+  invalid: number;
+  bounced: number;
   pending: number;
+}
+
+export interface VerifyPendingResponse {
+  checked: number;
+  valid: number;
+  invalid: number;
+  unknown: number;
+  smtpBlocked: boolean;
+  invalidContacts: Array<{ rowNumber: number; email: string; reason: string }>;
+}
+
+export interface SyncBouncesResponse {
+  skipped: boolean;
+  reason?: string;
+  scannedMessages: number;
+  bouncedAddressesFound: number;
+  matchedRows: number;
+  updated: number;
+  updatedEmails: Array<{ rowNumber: number; email: string; reason: string }>;
 }
 
 export interface ContactsResponse {

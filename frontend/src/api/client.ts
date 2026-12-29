@@ -3,7 +3,9 @@ import type {
   PreviewEmailResponse,
   ProfileResponse,
   RunnerState,
+  SyncBouncesResponse,
   TrackMode,
+  VerifyPendingResponse,
 } from "../types";
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
@@ -61,11 +63,27 @@ export function fetchContacts(): Promise<ContactsResponse> {
 
 export function updateContactStatus(
   rowNumber: number,
-  status: "" | "Sent" | "Failed",
-): Promise<{ updated: boolean; rowNumber: number; status: string }> {
+  status: "" | "Sent" | "Failed" | "Invalid" | "Bounced",
+): Promise<{ updated: boolean; rowNumber: number; status: string; note?: string }> {
   return requestJson(`/api/contacts/${rowNumber}/status`, {
     method: "PATCH",
     body: JSON.stringify({ status }),
+  });
+}
+
+export function verifyPendingContacts(
+  skipSmtp = false,
+): Promise<VerifyPendingResponse> {
+  return requestJson<VerifyPendingResponse>("/api/contacts/verify-pending", {
+    method: "POST",
+    body: JSON.stringify({ skipSmtp }),
+  });
+}
+
+export function syncBounces(daysBack = 30): Promise<SyncBouncesResponse> {
+  return requestJson<SyncBouncesResponse>("/api/contacts/sync-bounces", {
+    method: "POST",
+    body: JSON.stringify({ daysBack }),
   });
 }
 

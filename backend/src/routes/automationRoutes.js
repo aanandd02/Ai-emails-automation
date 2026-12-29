@@ -1,9 +1,16 @@
 import { Router } from "express";
 import { automationRunner } from "../runner/automationRunner.js";
 import {
+  batchUpdateStatusesInGoogleSheet,
   readGoogleSheetData,
   updateStatusInGoogleSheet,
 } from "../services/googleSheetService.js";
+import {
+  isSmtpProbeBlocked,
+  resetSmtpCircuitBreaker,
+  verifyEmailBeforeSend,
+} from "../services/emailVerifierService.js";
+import { syncBouncesWithGoogleSheet } from "../services/bounceScannerService.js";
 import { generateEmail } from "../services/aiService.js";
 import profile from "../config/profile.js";
 import { resolveCompanyName } from "../utils/companyResolver.js";
@@ -11,7 +18,7 @@ import { resolveTargetTrack, TRACK_MODES } from "../utils/trackResolver.js";
 
 const router = Router();
 
-const ALLOWED_CONTACT_STATUSES = new Set(["", "Sent", "Failed"]);
+const ALLOWED_CONTACT_STATUSES = new Set(["", "Sent", "Failed", "Invalid", "Bounced"]);
 
 router.get("/status", (_req, res) => {
   res.json(automationRunner.getState());
@@ -74,12 +81,105 @@ router.get("/contacts", async (_req, res) => {
       validContacts: contacts.length,
       sent: contacts.filter((c) => c.status.toLowerCase() === "sent").length,
       failed: contacts.filter((c) => c.status.toLowerCase() === "failed").length,
+      invalid: contacts.filter((c) => c.status.toLowerCase() === "invalid").length,
+      bounced: contacts.filter((c) => c.status.toLowerCase() === "bounced").length,
       pending: contacts.filter((c) => !c.status || c.status.trim() === "").length,
     };
 
     res.json({ contacts, summary });
   } catch (error) {
     res.status(500).json({ error: error.message || "Failed to read Google Sheet" });
+  }
+});
+
+router.post("/contacts/verify-pending", async (req, res) => {
+  if (automationRunner.isRunning) {
+    res.status(409).json({ error: "Cannot bulk-verify while automation is running" });
+    return;
+  }
+
+  const skipSmtp = Boolean(req.body?.skipSmtp);
+
+  try {
+    resetSmtpCircuitBreaker();
+    const rows = await readGoogleSheetData();
+    const candidates = rows
+      .map((row, index) => ({ ...row, rowNumber: index + 2 }))
+      .filter((row) => {
+        if (!row.name || !row.email) return false;
+        const st = (row.status || "").trim().toLowerCase();
+        return st === "" || st === "failed";
+      });
+
+    let valid = 0;
+    let unknown = 0;
+    let smtpBlocked = false;
+    const updates = [];
+    const invalidContacts = [];
+
+    const concurrency = 3;
+    let cursor = 0;
+
+    const worker = async () => {
+      while (cursor < candidates.length) {
+        const currentIndex = cursor;
+        cursor += 1;
+        const contact = candidates[currentIndex];
+        const result = await verifyEmailBeforeSend(contact.email, { skipSmtp });
+
+        if (result.smtpBlocked) {
+          smtpBlocked = true;
+        }
+
+        if (!result.valid) {
+          updates.push({
+            rowNumber: contact.rowNumber,
+            status: "Invalid",
+            note: result.reason,
+          });
+          invalidContacts.push({
+            rowNumber: contact.rowNumber,
+            email: contact.email,
+            reason: result.reason,
+          });
+        } else if (result.status === "valid") {
+          valid += 1;
+        } else {
+          unknown += 1;
+        }
+      }
+    };
+
+    await Promise.all(
+      Array.from({ length: Math.min(concurrency, candidates.length) }, () => worker()),
+    );
+
+    if (updates.length > 0) {
+      await batchUpdateStatusesInGoogleSheet(updates);
+    }
+
+    res.json({
+      checked: candidates.length,
+      valid,
+      invalid: updates.length,
+      unknown,
+      smtpBlocked: smtpBlocked || isSmtpProbeBlocked(),
+      invalidContacts,
+    });
+  } catch (error) {
+    res.status(500).json({ error: error.message || "Failed to verify contacts" });
+  }
+});
+
+router.post("/contacts/sync-bounces", async (req, res) => {
+  const rawDays = Number(req.body?.daysBack);
+  const daysBack = Number.isFinite(rawDays) ? Math.max(1, Math.min(180, Math.round(rawDays))) : 30;
+
+  try {
+    const result = await syncBouncesWithGoogleSheet({ daysBack });
+    res.json(result);
+  } catch (error) {
+    res.status(500).json({ error: error.message || "Failed to scan Gmail inbox for bounces" });
   }
 });
 
@@ -93,13 +193,16 @@ router.patch("/contacts/:rowNumber/status", async (req, res) => {
   }
 
   if (status === null || !ALLOWED_CONTACT_STATUSES.has(status)) {
-    res.status(400).json({ error: 'status must be one of "", "Sent", or "Failed"' });
+    res
+      .status(400)
+      .json({ error: 'status must be one of "", "Sent", "Failed", "Invalid", or "Bounced"' });
     return;
   }
 
   try {
-    await updateStatusInGoogleSheet(rowNumber, status);
-    res.json({ updated: true, rowNumber, status });
+    const note = status === "" || status === "Sent" ? "" : undefined;
+    await updateStatusInGoogleSheet(rowNumber, status, 3, 2000, note);
+    res.json({ updated: true, rowNumber, status, ...(note !== undefined ? { note } : {}) });
   } catch (error) {
     res.status(500).json({ error: error.message || "Failed to update sheet status" });
   }
